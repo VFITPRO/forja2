@@ -42,6 +42,7 @@ h2{font-size:17px;font-weight:600;margin:0}
 .btn.dan{color:#E8A598}
 .ib{width:36px;height:36px;border-radius:18px;border:1px solid var(--line2);background:transparent;display:inline-grid;place-items:center;flex:none}
 .ib:disabled{opacity:.3;cursor:default}
+textarea.f{border-radius:14px;border:1px solid var(--line2);background:var(--bg);width:100%;box-sizing:border-box;color:inherit}
 input.f,select.f{height:44px;border-radius:14px;border:1px solid var(--line2);background:var(--bg);padding:0 12px;font-size:16px;width:100%}
 .pills{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;padding:2px 0 6px}
 .pill{flex:none;height:40px;min-width:40px;padding:0 12px;border-radius:20px;border:1px solid var(--line2);background:transparent;font-size:13px;color:var(--soft)}
@@ -99,7 +100,7 @@ const $=s=>document.querySelector(s);
 const toast=m=>{const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('show'),2200)};
 const fail=e=>{console.error(e);toast('Error: '+ERR(e?.message||e))};
 const must=r=>{if(r.error)throw r.error;return r.data};
-let ME,DB=[],BY={},ALUM=[],PLANES=[],SES=[],ITEMS=[],REG=[];
+let ME,DB=[],BY={},ALUM=[],PLANES=[],SES=[],ITEMS=[],REG=[],GR=[],GRE=[];
 let ui={al:null,tab:'rutina',ses:null,chartEx:null,bq:'',bb:'Todos',be:'Todos'};
 const APP_URL=location.origin+location.pathname.replace(/panel\.html$/,'');
 async function load(){
@@ -107,6 +108,7 @@ async function load(){
   sb.from('planes').select('*').order('creado',{ascending:false}),sb.from('sesiones').select('*').order('numero'),
   sb.from('sesion_ejercicios').select('*').order('orden').order('id'),sb.from('registros').select('*')]);
  [DB,ALUM,PLANES,SES,ITEMS,REG]=r.map(must);BY={};DB.forEach(e=>BY[e.id]=e);
+ const g=await Promise.all([sb.from('rutinas_guiadas').select('*').order('orden').order('id'),sb.from('rutina_guiada_ejercicios').select('*').order('orden').order('id')]);[GR,GRE]=g.map(must);
 }
 const planDe=a=>PLANES.find(p=>p.alumno_id===a);
 const sesDe=pl=>pl?SES.filter(s=>s.plan_id===pl.id).sort((a,b)=>a.numero-b.numero):[];
@@ -118,12 +120,14 @@ const stats=a=>{const ss=sesDe(planDe(a.id));const d=ss.filter(s=>sDone(a.id,s))
 const ini=n=>(n||'?').split(' ').filter(Boolean).map(w=>w[0]).slice(0,2).join('').toUpperCase()||'?';
 const dose=it=>`${it.series} × ${it.cantidad||'—'}${it.modo==='reps'&&it.cantidad?' reps':''}${it.descanso?' · '+it.descanso:''}`;
 
+const TAB=()=>{const h=location.hash.slice(1);return ['biblioteca','iniciacion'].includes(h)?h:'alumnos'};
 function shell(inner){
- const tab=location.hash.slice(1)==='biblioteca'?'biblioteca':'alumnos';
+ const tab=TAB();
  return `<div class="wrap"><aside>
  <div class="brand">${LOGO(30)}${WORD}</div><div class="role">Panel del entrenador</div>
  <nav aria-label="Panel">
  <a href="#alumnos" ${tab==='alumnos'?'aria-current="page"':''}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-6 7-6s7 2 7 6M17 11a3 3 0 0 0 0-6M22 21c0-3-2-5-4-5.5"/></svg>Alumnos</a>
+ <a href="#iniciacion" ${tab==='iniciacion'?'aria-current="page"':''}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 15c3-6 6-6 9 0s6 6 9 0"/><path d="M12 3v4M8 5l1.5 2.5M16 5l-1.5 2.5"/></svg>Iniciación</a>
  <a href="#biblioteca" ${tab==='biblioteca'?'aria-current="page"':''}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="4"/><path d="M10 9l5 3-5 3z"/></svg>Biblioteca</a>
  <a href="index.html"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/></svg>App del alumno</a>
  <a href="#salir" id="salir"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H3"/></svg>Salir</a>
@@ -203,9 +207,31 @@ function vBiblio(){
  ${res.map(e=>`<tr><td class="mut">${e.id}</td><td><a class="nm" href="https://www.youtube.com/shorts/${encodeURIComponent(e.video)}" target="_blank" rel="noopener">${esc(e.nombre)}</a></td><td class="mut">${esc(e.bloque)} · ${esc(e.zona)}</td><td class="nw">${esc(e.material||'—')}</td><td class="nw">${LV[e.nivel]}</td>
  <td><button class="sw" role="switch" aria-checked="${!!e.visible}" aria-label="Visible para alumnos: ${esc(e.nombre)}" data-vis="${e.id}"></button></td></tr>`).join('')}</tbody></table></div>`;
 }
+
+const gItems=id=>GRE.filter(i=>i.rutina_id===id).sort((a,b)=>a.orden-b.orden||a.id-b.id);
+function vIni(){
+ if(!GR.find(g=>g.id===ui.gr))ui.gr=GR[0]?.id||null;const g=GR.find(x=>x.id===ui.gr);
+ return `<div class="head"><div><h1>Rutinas de iniciación</h1><div class="mut">Las ven todos los alumnos en «Empieza aquí». Ideales para quien empieza o aún no tiene plan.</div></div><button class="btn pri" id="gnew">+ Nueva rutina</button></div>
+ <div class="pills" role="group" aria-label="Rutinas">${GR.map(x=>`<button class="pill" aria-pressed="${x.id===ui.gr}" data-gr="${x.id}">${esc(x.titulo)}${x.visible?'':' · oculta'}</button>`).join('')}</div>
+ ${g?`<div class="card" style="margin-top:10px">
+ <div class="row" style="justify-content:space-between;margin-bottom:12px"><label style="flex:1 1 260px"><span class="mut">Título</span><input class="f" id="gtit" value="${esc(g.titulo)}" style="margin-top:4px"></label>
+ <div class="row" style="align-self:flex-end"><span class="mut">Visible</span><button class="sw" role="switch" aria-checked="${!!g.visible}" aria-label="Visible para alumnos" id="gvis"></button><button class="btn sm dan" id="gdelr">Borrar</button></div></div>
+ <label style="display:block;margin-bottom:14px"><span class="mut">Explicación para el alumno</span><textarea class="f" id="gdesc" rows="2" style="margin-top:4px;height:auto;padding:10px 12px;resize:vertical;font:15px Sora,sans-serif">${esc(g.descripcion)}</textarea></label>
+ ${gItems(g.id).map((it,j,arr)=>{const e=BY[it.ejercicio_id];return `<div class="item">
+ <div class="ord"><button class="ib" data-gup="${j}" ${j?'':'disabled'} aria-label="Subir"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg></button><button class="ib" data-gdn="${j}" ${j<arr.length-1?'':'disabled'} aria-label="Bajar"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button></div>
+ <div><div class="nm">${j+1}. ${esc(e?.nombre||'Ejercicio '+it.ejercicio_id)}</div><div class="mut" style="font-size:12px;margin-bottom:8px">${esc(e?.zona||'')} · ${esc(e?.material||'—')} · ${LV[e?.nivel]||''}</div>
+ <div class="fs"><label>Series<input inputmode="numeric" data-gf="series" data-gid="${it.id}" value="${esc(it.series)}"></label>
+ <label>Tipo<select data-gf="modo" data-gid="${it.id}"><option value="reps" ${it.modo==='reps'?'selected':''}>Repeticiones</option><option value="tiempo" ${it.modo==='tiempo'?'selected':''}>Tiempo</option></select></label>
+ <label>${it.modo==='reps'?'Reps':'Tiempo'}<input data-gf="cantidad" data-gid="${it.id}" value="${esc(it.cantidad)}"></label>
+ <label>Descanso<input data-gf="descanso" data-gid="${it.id}" value="${esc(it.descanso)}"></label></div>
+ <label class="mut" style="display:block;font-size:11px;margin-top:8px">Consejo para el alumno<input class="f" data-gf="notas" data-gid="${it.id}" value="${esc(it.notas)}" placeholder="Opcional: apoyo, sin dolor, despacio…" style="height:38px;font-size:14px;margin-top:3px"></label></div>
+ <button class="ib del" data-gdel="${it.id}" aria-label="Quitar"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#E8A598" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>`}).join('')||'<p class="mut" style="text-align:center;padding:20px 0">Rutina vacía. Añade el primer ejercicio.</p>'}
+ <button class="btn br" id="gaddex" style="margin-top:8px">+ Añadir ejercicio</button>
+ <p class="mut" style="margin:14px 0 0">Los cambios se guardan solos.</p></div>`:'<p class="mut">No hay rutinas. Crea la primera.</p>'}`;
+}
 function render(keep){
- const tab=location.hash.slice(1)==='biblioteca'?'biblioteca':'alumnos';
- const y=scrollY;$('#root').innerHTML=shell(tab==='biblioteca'?vBiblio():ui.al?vAlumno():vAlumnos());
+ const tab=TAB();
+ const y=scrollY;$('#root').innerHTML=shell(tab==='biblioteca'?vBiblio():tab==='iniciacion'?vIni():ui.al?vAlumno():vAlumnos());
  if(keep)scrollTo(0,y);else scrollTo(0,0);drawChart();
 }
 function dlgForm(title,html,onOk,okLabel='Guardar'){
@@ -248,6 +274,14 @@ function bind(){
   if(d.tab){ui.tab=d.tab;return render(true)}
   if(d.ses){ui.ses=+d.ses;return render(true)}
   if(t.id==='invitar'||t.id==='invitar2'){return dlgForm('Invitar alumno',`<p style="margin:0">Mándale este enlace. Al abrirlo podrá crear su cuenta y aparecerá en tu lista de alumnos.</p><input class="f" id="lnk" readonly value="${esc(APP_URL)}"><p class="mut" style="margin:0">Consejo: en el móvil, que la añada a la pantalla de inicio para usarla como una app.</p>`,async()=>{try{await navigator.clipboard.writeText(APP_URL);toast('Enlace copiado')}catch(e){$('#lnk').select();toast('Selecciona y copia el enlace')}return false},'Copiar enlace')}
+  if(d.gr){ui.gr=+d.gr;return render(true)}
+  if(t.id==='gnew'){const orden=Math.max(0,...GR.map(x=>x.orden))+1;const r=must(await sb.from('rutinas_guiadas').insert({titulo:'Nueva rutina',orden}).select().single());GR.push(r);ui.gr=r.id;toast('Rutina creada');return render(true)}
+  if(t.id==='gvis'){const g=GR.find(x=>x.id===ui.gr);g.visible=!g.visible;render(true);must(await sb.from('rutinas_guiadas').update({visible:g.visible}).eq('id',g.id));toast(g.visible?'Visible para los alumnos':'Oculta para los alumnos');return}
+  if(t.id==='gdelr'){const g=GR.find(x=>x.id===ui.gr);return dlgForm('Borrar rutina',`<p style="margin:0">Se borrará «${esc(g.titulo)}» para todos los alumnos.</p>`,async()=>{must(await sb.from('rutinas_guiadas').delete().eq('id',g.id));GR=GR.filter(x=>x!==g);GRE=GRE.filter(i=>i.rutina_id!==g.id);ui.gr=null;toast('Rutina borrada');render(true)},'Borrar')}
+  if(t.id==='gaddex')return picker('g');
+  if(d.gdel){const id=+d.gdel;GRE=GRE.filter(i=>i.id!==id);render(true);must(await sb.from('rutina_guiada_ejercicios').delete().eq('id',id));return}
+  if(d.gup!==undefined||d.gdn!==undefined){const arr=gItems(ui.gr),j=+(d.gup??d.gdn),k=d.gup!==undefined?j-1:j+1;[arr[j],arr[k]]=[arr[k],arr[j]];
+   const ch=arr.filter((it,i)=>it.orden!==i);arr.forEach((it,i)=>it.orden=i);render(true);for(const it of ch)must(await sb.from('rutina_guiada_ejercicios').update({orden:it.orden}).eq('id',it.id));return}
   if(t.id==='nuevoplan'||t.id==='nuevoplan2')return planDialog(ui.al);
   const pl=ui.al&&planDe(ui.al),s=SES.find(x=>x.id===ui.ses);
   if(d.up!==undefined||d.dn!==undefined){const arr=itemsDe(s),j=+(d.up??d.dn),k=d.up!==undefined?j-1:j+1;[arr[j],arr[k]]=[arr[k],arr[j]];
@@ -267,28 +301,34 @@ function bind(){
   }catch(e){fail(e);await load().catch(()=>{});render(true)}
  });
  R.addEventListener('input',ev=>{const t=ev.target;
+  if(t.id==='gtit'||t.id==='gdesc'){const g=GR.find(x=>x.id===ui.gr),f=t.id==='gtit'?'titulo':'descripcion';g[f]=t.value;debounce('g'+g.id+f,async()=>{const{error}=await sb.from('rutinas_guiadas').update({[f]:g[f]}).eq('id',g.id);if(error)fail(error)});if(f==='titulo')document.querySelectorAll(`[data-gr="${g.id}"]`).forEach(b=>b.textContent=g.titulo)}
+  if(t.dataset.gf&&t.tagName==='INPUT'){const it=GRE.find(i=>i.id===+t.dataset.gid),f=t.dataset.gf;it[f]=f==='series'?Math.max(1,Math.min(10,parseInt(t.value)||1)):t.value;
+   debounce('gi'+it.id+f,async()=>{const{error}=await sb.from('rutina_guiada_ejercicios').update({[f]:it[f]}).eq('id',it.id);if(error)fail(error)})}
   if(t.id==='stit'){const s=SES.find(x=>x.id===ui.ses);s.titulo=t.value;debounce('s'+s.id,async()=>{const{error}=await sb.from('sesiones').update({titulo:s.titulo}).eq('id',s.id);if(error)fail(error)})}
   if(t.dataset.f&&t.tagName==='INPUT'){const it=ITEMS.find(i=>i.id===+t.dataset.id),f=t.dataset.f;it[f]=f==='series'?Math.max(1,Math.min(10,parseInt(t.value)||1)):t.value;
    debounce('i'+it.id+f,async()=>{const{error}=await sb.from('sesion_ejercicios').update({[f]:it[f]}).eq('id',it.id);if(error)fail(error)})}
   if(t.id==='bq'){ui.bq=t.value;const p=t.selectionStart;render(true);const q=$('#bq');q.focus();q.setSelectionRange(p,p)}});
  R.addEventListener('change',async ev=>{const t=ev.target;
   if(t.dataset.f==='modo'){const it=ITEMS.find(i=>i.id===+t.dataset.id);it.modo=t.value;it.cantidad=t.value==='tiempo'?'40 s':'10';render(true);const{error}=await sb.from('sesion_ejercicios').update({modo:it.modo,cantidad:it.cantidad}).eq('id',it.id);if(error)fail(error)}
-  if(t.dataset.f==='series')render(true);
+  if(t.dataset.f==='series'||t.dataset.gf==='series')render(true);
+  if(t.dataset.gf==='modo'){const it=GRE.find(i=>i.id===+t.dataset.gid);it.modo=t.value;it.cantidad=t.value==='tiempo'?'40 s':'10';render(true);const{error}=await sb.from('rutina_guiada_ejercicios').update({modo:it.modo,cantidad:it.cantidad}).eq('id',it.id);if(error)fail(error)}
   if(t.id==='chex'){ui.chartEx=+t.value;drawChart()}
   if(t.id==='bb'){ui.bb=t.value;render(true)}if(t.id==='be'){ui.be=t.value;render(true)}});
 }
-function picker(){
+function picker(kind){
  const d=$('#dlg');let q='',b='Todos';
  const list=()=>{const n=norm(q);return DB.filter(e=>(b==='Todos'||e.bloque===b)&&(!n||norm(e.nombre+' '+e.zona+' '+e.material).includes(n))).slice(0,60)};
  const body=()=>list().map(e=>`<button class="pick" data-pk="${e.id}"><span><span class="nm">${esc(e.nombre)}</span><br><span class="mut" style="font-size:12px">${esc(e.bloque)} · ${esc(e.zona)} · ${esc(e.material||'—')} · ${LV[e.nivel]}</span></span><span class="btn sm br">Añadir</span></button>`).join('')||'<p class="mut">Sin resultados.</p>';
- const s=SES.find(x=>x.id===ui.ses);
- d.innerHTML=`<div class="dh"><h2>Añadir a la sesión ${s.numero}</h2><button class="ib" id="cx" aria-label="Cerrar"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+ const s=kind==='g'?null:SES.find(x=>x.id===ui.ses),gr=kind==='g'?GR.find(x=>x.id===ui.gr):null;
+ d.innerHTML=`<div class="dh"><h2>${gr?'Añadir a «'+esc(gr.titulo)+'»':'Añadir a la sesión '+s.numero}</h2><button class="ib" id="cx" aria-label="Cerrar"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
  <div style="padding:14px 20px 0" class="row"><input class="f" id="pq" type="search" placeholder="Buscar entre ${DB.length} ejercicios" style="flex:1 1 200px" aria-label="Buscar"><select class="f" id="pbk" style="flex:0 1 170px" aria-label="Bloque">${['Todos','Fuerza General','Analítico','Movilidad'].map(x=>`<option>${x}</option>`).join('')}</select></div>
  <div class="db" id="pl">${body()}</div>`;
  d.showModal();$('#pq').focus();
  $('#pq').oninput=e=>{q=e.target.value;$('#pl').innerHTML=body()};$('#pbk').onchange=e=>{b=e.target.value;$('#pl').innerHTML=body()};$('#cx').onclick=()=>d.close();
- $('#pl').onclick=async e=>{const t=e.target.closest('[data-pk]');if(!t)return;const ex=BY[+t.dataset.pk];const orden=Math.max(-1,...itemsDe(s).map(i=>i.orden))+1;
+ $('#pl').onclick=async e=>{const t=e.target.closest('[data-pk]');if(!t)return;const ex=BY[+t.dataset.pk];
   const mov=ex.bloque==='Movilidad';
+  if(gr){const orden=Math.max(-1,...gItems(gr.id).map(i=>i.orden))+1;try{const r=must(await sb.from('rutina_guiada_ejercicios').insert({rutina_id:gr.id,ejercicio_id:ex.id,orden,series:2,modo:mov?'tiempo':'reps',cantidad:mov?'40 s':'10',descanso:mov?'15 s':'60 s'}).select().single());GRE.push(r);toast('Añadido: '+ex.nombre);render(true)}catch(err){fail(err)}return}
+  const orden=Math.max(-1,...itemsDe(s).map(i=>i.orden))+1;
   try{const r=must(await sb.from('sesion_ejercicios').insert({sesion_id:s.id,ejercicio_id:ex.id,orden,series:3,modo:mov?'tiempo':'reps',cantidad:mov?'45 s':'10',descanso:'90 s'}).select().single());ITEMS.push(r);toast('Añadido: '+ex.nombre);render(true)}catch(err){fail(err)}};
 }
 F2.start($('#root'),async(user,perfil)=>{

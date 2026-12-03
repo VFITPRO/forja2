@@ -121,7 +121,10 @@ const CHECK='<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke-
 const lvBars=n=>`<span class="lv" aria-label="Nivel ${n}">${[6,9,12].map((h,i)=>`<i style="height:${h}px" class="${i<n?'on':''}"></i>`).join('')}</span>`;
 const toast=m=>{const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('show'),2000)};
 const fail=e=>{console.error(e);toast('No se pudo guardar: '+ERR(e?.message||e))};
-let ME,PERFIL,DB=[],BY={},PLAN=null,SES=[],REG={},EXTRA=[],XDONE={},FAV=[];
+let ME,PERFIL,DB=[],BY={},PLAN=null,SES=[],REG={},EXTRA=[],XDONE={},FAV=[],GUIA=[];
+let GDONE={};try{GDONE=JSON.parse(localStorage.getItem('forja2.guia')||'{}')}catch(e){}
+const saveG=()=>{try{localStorage.setItem('forja2.guia',JSON.stringify(GDONE))}catch(e){}};
+let WIZ={donde:null,que:null,list:[]};
 let ui={bloque:'Todos',zona:'Todas',mat:'Todos',nivel:0,q:'',ses:null,det:null};
 const dose=it=>`${it.series} × ${it.cantidad||'—'}${it.modo==='reps'&&it.cantidad&&!/s$|min/.test(it.cantidad)?' reps':''}${it.descanso?' · '+it.descanso:''}`;
 const prog=s=>{const t=s.items.length,d=s.items.filter(it=>REG[it.id]?.hecho).length;return{d,t,p:t?Math.round(d/t*100):0}};
@@ -141,6 +144,8 @@ async function load(){
  DB=ej.data;BY={};DB.forEach(e=>BY[e.id]=e);
  EXTRA=ex.data.map(x=>x.ejercicio_id);XDONE={};ex.data.forEach(x=>XDONE[x.ejercicio_id]=x.hecho);
  FAV=fv.data.map(x=>x.ejercicio_id);REG={};rg.data.forEach(r=>REG[r.sesion_ejercicio_id]=r);
+ const [gr,ge]=await Promise.all([sb.from('rutinas_guiadas').select('*').order('orden').order('id'),sb.from('rutina_guiada_ejercicios').select('*').order('orden').order('id')]);
+ if(!gr.error&&!ge.error)GUIA=gr.data.filter(g=>g.visible).map(g=>({...g,items:ge.data.filter(i=>i.rutina_id===g.id&&BY[i.ejercicio_id])}));
  PLAN=pl.data[0]||null;SES=[];
  if(PLAN){
   const s=await sb.from('sesiones').select('*').eq('plan_id',PLAN.id).order('numero');if(s.error)throw s.error;
@@ -163,7 +168,8 @@ function inicio(){
  ${s?`<div class="hero"><div class="row sp" style="align-items:flex-start"><div><div class="eb">Sesión ${s.numero} de ${SES.length}</div><div style="font-size:22px;font-weight:600;margin-top:8px">${esc(s.titulo||'Sesión '+s.numero)}</div>
  <div style="font-size:12px;color:#C9C0B4;margin-top:6px">${p.t} ejercicios · pautada por tu entrenador</div></div>${ring(p.p,76,p.p+'%')}</div>
  <a class="cta" href="#rutina" data-goses="${s.id}">${p.d?'Continuar sesión':'Empezar sesión'} <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#0B0B0C" stroke-width="2.4" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a></div>`:
- `<div class="hero"><div class="eb">Tu rutina</div><div style="font-size:20px;font-weight:600;margin-top:8px">Tu entrenador aún no te ha asignado un plan</div><div style="font-size:13px;color:#C9C0B4;margin-top:6px">Mientras tanto, monta tu sesión extra con la biblioteca.</div><a class="cta" href="#biblioteca">Ir a la biblioteca</a></div>`}
+ `<div class="hero"><div class="eb">Tu rutina</div><div style="font-size:20px;font-weight:600;margin-top:8px">Tu entrenador aún no te ha asignado un plan</div><div style="font-size:13px;color:#C9C0B4;margin-top:6px">Mientras tanto, empieza con una rutina de iniciación o monta tu propia sesión.</div><button class="cta" data-wiz="1">Monta tu sesión en 2 pasos</button></div>`}
+ ${empieza()}
  <div class="sec"><h2>Biblioteca</h2><span class="mut">${DB.length} ejercicios</span></div>
  <button class="tile" data-bloque="Fuerza General"><span class="ic">${svgI('Fuerza General',26)}</span><span><b style="font-size:16px;font-weight:600">Fuerza General</b><br><span class="mut" style="font-size:12px">Empujes, tracciones, pierna, core</span></span><span class="big">${cnt('Fuerza General')}</span></button>
  <div class="grid2">${['Analítico','Movilidad'].map(b=>`<button class="tile" data-bloque="${b}"><span class="ic" style="width:44px;height:44px;border-radius:14px">${svgI(b,22)}</span><span><b style="font-size:15px;font-weight:600">${b}</b><br><span class="mut" style="font-size:12px">${cnt(b)} ejercicios</span></span></button>`).join('')}</div>
@@ -227,6 +233,57 @@ function extra(){
  `<div class="card empty"><div class="ic" style="margin:0 auto 14px">${svgI('Fuerza General',24)}</div><b style="color:var(--ink)">Aún no has elegido ejercicios</b><br>Entra en la biblioteca, abre un ejercicio y pulsa «Añadir a mi sesión extra».<a class="cta" href="#biblioteca">Ir a la biblioteca</a></div>`}
  ${FAV.length?`<div class="sec"><h2>Favoritos</h2><span class="mut">${FAV.length}</span></div>${FAV.map(id=>BY[id]).filter(Boolean).map(exRow).join('')}`:''}</div>`;
 }
+
+const GICON=['<path d="M3 15c3-6 6-6 9 0s6 6 9 0"/>','<path d="M4 20c2-5 4-8 8-8s6 3 8 8"/><circle cx="12" cy="6" r="3"/>','<path d="M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11"/>'];
+const gIcon=(i,s=24)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="#E2B98A" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">${GICON[i%3]}</svg>`;
+function empieza(){
+ if(!GUIA.length)return'';
+ return `<div class="sec"><h2>Empieza aquí</h2><span class="mut">Rutinas sencillas</span></div>
+ ${GUIA.map((g,i)=>{const d=g.items.filter(it=>GDONE[g.id+'-'+it.id]).length;return `<button class="tile" data-g="${g.id}"><span class="ic">${gIcon(i,24)}</span><span style="flex:1"><b style="font-size:16px;font-weight:600">${esc(g.titulo)}</b><br><span class="mut" style="font-size:12px">${g.items.length} ejercicios${d?` · llevas ${d}`:''}</span></span><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#A39B90" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>`}).join('')}
+ ${PLAN?'<button class="cta ghost" data-wiz="1" style="margin-top:0">Monta tu sesión en 2 pasos</button>':''}`;
+}
+function guiada(g){
+ const d=g.items.filter(it=>GDONE[g.id+'-'+it.id]).length,p=g.items.length?Math.round(d/g.items.length*100):0;
+ return `<div class="fade"><div class="top"><button class="rb" id="back" aria-label="Volver"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#F3EEE6" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button><span class="mut">Iniciación</span><span style="width:44px"></span></div>
+ <div class="hero" style="margin:0 0 14px;padding:18px"><div class="row">${ring(p,68,d+'/'+g.items.length)}<div style="flex:1"><div class="eb">Empieza aquí</div><div style="font-size:20px;font-weight:600;margin-top:4px">${esc(g.titulo)}</div></div></div>
+ ${g.descripcion?`<p style="margin:14px 0 0;font-size:14px;color:#C9C0B4;line-height:1.5">${esc(g.descripcion)}</p>`:''}</div>
+ <div class="card" style="margin-bottom:14px;font-size:14px;color:var(--soft);line-height:1.5"><b style="color:var(--ink)">Cómo se hace:</b> pulsa el botón de vídeo para ver cada ejercicio. Cuando lo termines, toca el círculo para marcarlo. Si algo duele, para y consulta con tu entrenador.</div>
+ ${g.items.map((it,j)=>{const e=BY[it.ejercicio_id],k=g.id+'-'+it.id,on=!!GDONE[k];return `<div class="rx ${on?'on':''}"><div class="row"><button class="ck" data-gck="${k}" aria-pressed="${on}" aria-label="Marcar ${esc(e.nombre)} como hecho">${CHECK}</button>
+ <div style="flex:1"><div class="mut" style="font-size:11px">Paso ${j+1}</div><div class="nm" style="font-size:15px">${esc(e.nombre)}</div><div style="font-size:13px;color:#C9C0B4;margin-top:2px">${esc(dose(it))}</div>${it.notas?`<div style="font-size:13px;color:var(--br2);margin-top:4px">${esc(it.notas)}</div>`:''}</div>
+ <button class="rb" style="background:var(--brbg)" data-open="${e.id}" aria-label="Ver vídeo de ${esc(e.nombre)}">${PLAY}</button></div></div>`}).join('')}
+ <button class="cta" data-gend="${g.id}">${d===g.items.length&&d?'¡Completada! Empezar de nuevo':'He terminado'}</button></div>`;
+}
+const WZ_DONDE=[['casa','En casa','Sin máquinas'],['gym','En el gimnasio','Con máquinas y pesas']];
+const WZ_QUE=[['todo','Todo el cuerpo'],['piernas','Piernas y glúteo'],['superior','Brazos, pecho y espalda'],['movilidad','Movilidad y estiramientos']];
+const ZONAS={todo:[['Cuádriceps','Glúteo'],['Pecho','Hombros'],['Espalda (horizontal)','Espalda (vertical)','Espalda'],['Isquiotibiales'],['Core (tronco)'],['Core (pierna)']],
+ piernas:[['Cuádriceps'],['Glúteo'],['Isquiotibiales'],['Gemelos'],['Cuádriceps','Glúteo'],['Core (pierna)']],
+ superior:[['Pecho'],['Espalda (horizontal)'],['Hombros'],['Espalda (vertical)','Espalda'],['Bíceps'],['Tríceps']],
+ movilidad:[['__mov']]};
+const CASA=['Sin material','Mancuerna','Goma','Pared','Step','Disco'];
+function poolFor(zs){
+ let pool;
+ if(zs[0]==='__mov')pool=DB.filter(e=>e.bloque==='Movilidad');
+ else pool=DB.filter(e=>zs.includes(e.zona)&&e.bloque!=='Movilidad'&&(WIZ.donde==='casa'?CASA.includes(e.material):true));
+ const lv1=pool.filter(e=>e.nivel===1);return lv1.length?lv1:pool.filter(e=>e.nivel<=2);
+}
+function genWiz(){
+ const used=new Set(),out=[];
+ if(WIZ.que==='movilidad'){DB.filter(e=>e.bloque==='Movilidad').slice(0,8).forEach(e=>out.push({id:e.id,zs:['__mov']}));WIZ.list=out;return}
+ for(const zs of ZONAS[WIZ.que]){const pool=poolFor(zs).filter(e=>!used.has(e.id));if(!pool.length)continue;const e=pool[Math.floor(Math.random()*pool.length)];used.add(e.id);out.push({id:e.id,zs})}
+ WIZ.list=out;
+}
+function wizard(){
+ const opt=(k,v,t,sub)=>`<button class="tile" data-wk="${k}" data-wv="${v}" style="${WIZ[k]===v?'border-color:var(--br);background:rgba(192,143,91,.12)':''}"><span style="flex:1"><b style="font-size:16px;font-weight:600">${t}</b>${sub?`<br><span class="mut" style="font-size:12px">${sub}</span>`:''}</span>${WIZ[k]===v?`<span class="ck" style="background:var(--br);border-color:var(--br);width:32px;height:32px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#0B0B0C" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg></span>`:''}</button>`;
+ const ready=WIZ.donde&&WIZ.que;
+ return `<div class="fade"><div class="top"><button class="rb" id="back" aria-label="Volver"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#F3EEE6" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button><span class="mut">Monta tu sesión</span><span style="width:44px"></span></div>
+ <h1 class="h1" style="margin-bottom:6px">Tu sesión en 2 pasos</h1><p class="mut" style="margin:0 0 18px">Te proponemos ejercicios de nivel básico. Puedes cambiar los que quieras.</p>
+ <div class="eb" style="margin-bottom:10px">1 · ¿Dónde vas a entrenar?</div>${WZ_DONDE.map(([v,t,s])=>opt('donde',v,t,s)).join('')}
+ <div class="eb" style="margin:18px 0 10px">2 · ¿Qué quieres trabajar?</div>${WZ_QUE.map(([v,t])=>opt('que',v,t)).join('')}
+ ${ready&&WIZ.list.length?`<div class="sec"><h2>Tu sesión</h2><span class="mut">${WIZ.list.length} ejercicios</span></div>
+ ${WIZ.list.map((x,i)=>{const e=BY[x.id];return `<div class="rx"><div class="row"><button class="rb" style="background:var(--brbg)" data-open="${e.id}" aria-label="Ver vídeo de ${esc(e.nombre)}">${PLAY}</button><div style="flex:1"><div class="nm" style="font-size:15px">${esc(e.nombre)}</div><div class="mut" style="font-size:12px;margin-top:2px">${esc(e.zona)} · ${esc(e.material||'—')} · ${WIZ.que==='movilidad'?'2 × 40 s':'3 × 10–12'}</div></div><button class="pill" data-swap="${i}" style="height:40px">Cambiar</button></div></div>`}).join('')}
+ <button class="cta" id="wsave">Guardar como mi sesión extra</button><p class="mut" style="font-size:12px;text-align:center;margin-top:10px">Sustituye a tu sesión extra actual. Empieza con poco peso y sin dolor.</p>`:''}
+ </div>`;
+}
 function cuenta(){
  return `<div class="fade"><div class="top"><button class="rb" id="back" aria-label="Volver"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#F3EEE6" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button><span class="mut">Mi cuenta</span><span style="width:44px"></span></div>
  <div class="card"><div class="nm" style="font-size:18px">${esc(PERFIL.nombre||'Sin nombre')}</div><div class="mut">${esc(ME.email)}</div></div>
@@ -240,7 +297,7 @@ function render(keep){
  document.querySelectorAll('nav.tab a').forEach(a=>{if(a.dataset.t===tab)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
  const ex=$('nav.tab a[data-t=extra]');ex.innerHTML=ex.innerHTML.replace(/<span class="badge">.*?<\/span>/,'')+(EXTRA.length?`<span class="badge">${EXTRA.length}</span>`:'');
  const y=scrollY,A=$('#app');
- A.innerHTML=ui.det==='cuenta'?cuenta():ui.det?detalle(BY[ui.det]):{inicio,biblioteca,rutina,extra}[tab]();
+ A.innerHTML=ui.det==='cuenta'?cuenta():ui.det==='wizard'?wizard():(typeof ui.det==='string'&&ui.det.startsWith('g:'))?guiada(GUIA.find(g=>g.id===+ui.det.slice(2))):ui.det?detalle(BY[ui.det]):{inicio,biblioteca,rutina,extra}[tab]();
  if(keep){A.querySelectorAll('.fade').forEach(n=>n.classList.remove('fade'));scrollTo(0,y)}else scrollTo(0,0);
 }
 const kgTimers={};
@@ -256,7 +313,7 @@ function bind(){
  A.addEventListener('click',async ev=>{
   const t=ev.target.closest('button,[data-open],[data-goses]');if(!t)return;const d=t.dataset;
   if(d.goses){ui.ses=+d.goses;return}
-  if(d.open){ui.det=+d.open;return render()}
+  if(d.open){ui.prev=ui.det;ui.det=+d.open;return render()}
   if(d.bloque){ui.bloque=d.bloque;ui.zona='Todas';location.hash='biblioteca';return}
   if(d.b){ui.bloque=d.b;ui.zona='Todas';return render(true)}
   if(d.z){ui.zona=d.z;return render(true)}
@@ -265,7 +322,14 @@ function bind(){
   if(d.ck){const on=!REG[d.ck]?.hecho;REG[d.ck]={...(REG[d.ck]||{kilos:[]}),hecho:on};render(true);return saveReg(d.ck,{hecho:on})}
   if(d.xk){const id=+d.xk;XDONE[id]=!XDONE[id];render(true);const{error}=await sb.from('sesion_extra').update({hecho:XDONE[id]}).eq('alumno_id',ME.id).eq('ejercicio_id',id);if(error)fail(error);return}
   if(d.rm){const id=+d.rm;EXTRA=EXTRA.filter(i=>i!==id);render(true);const{error}=await sb.from('sesion_extra').delete().eq('alumno_id',ME.id).eq('ejercicio_id',id);if(error)fail(error);return}
-  if(t.id==='back'){ui.det=null;return render()}
+  if(t.id==='back'){ui.det=(typeof ui.det==='number'&&ui.prev)?ui.prev:null;ui.prev=null;return render()}
+  if(d.g){ui.det='g:'+d.g;return render()}
+  if(d.gck){GDONE[d.gck]=!GDONE[d.gck];saveG();return render(true)}
+  if(d.gend){const g=GUIA.find(x=>x.id===+d.gend),dn=g.items.filter(it=>GDONE[g.id+'-'+it.id]).length;if(dn===g.items.length&&dn){g.items.forEach(it=>delete GDONE[g.id+'-'+it.id]);saveG();toast('Rutina reiniciada');return render(true)}toast(dn?`¡Bien hecho! ${dn} de ${g.items.length} ejercicios`:'Marca los ejercicios que hayas hecho');return}
+  if(d.wiz){ui.det='wizard';return render()}
+  if(d.wk){WIZ[d.wk]=d.wv;if(WIZ.donde&&WIZ.que)genWiz();return render(true)}
+  if(d.swap!==undefined){const i=+d.swap,x=WIZ.list[i],taken=new Set(WIZ.list.map(y=>y.id));const pool=poolFor(x.zs).filter(e=>!taken.has(e.id));if(!pool.length)return toast('No hay más opciones parecidas');x.id=pool[Math.floor(Math.random()*pool.length)].id;return render(true)}
+  if(t.id==='wsave'){const ids=WIZ.list.map(x=>x.id);try{const r1=await sb.from('sesion_extra').delete().eq('alumno_id',ME.id);if(r1.error)throw r1.error;const r2=await sb.from('sesion_extra').insert(ids.map(id=>({alumno_id:ME.id,ejercicio_id:id})));if(r2.error)throw r2.error;EXTRA=ids;XDONE={};toast('Sesión guardada');ui.det=null;location.hash='extra';render()}catch(e){fail(e)}return}
   if(t.id==='perfil'){ui.det='cuenta';return render()}
   if(t.id==='salir'){await F2.logout();return}
   if(t.id==='clr'){Object.assign(ui,{bloque:'Todos',zona:'Todas',mat:'Todos',nivel:0,q:''});return render()}
