@@ -2,6 +2,7 @@
 (function(){
 const SUPABASE_URL='https://irumqetlzwuoxlnuynob.supabase.co';
 const SUPABASE_KEY='sb_publishable_yPY2oSL9PtAvjFw0fnjLzQ_CetkTvRq'; // clave pública: segura en el navegador, la protegen las reglas RLS
+let RECOVERY=/type=recovery/.test(location.hash)||/type=recovery/.test(location.search)||location.hash==='#nueva-clave';
 const sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const norm=s=>String(s??'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'');
@@ -63,7 +64,7 @@ function authScreen(root,{title}){
     const{data,error}=await sb.auth.signUp({email,password:pw,options:{data:{nombre,acepta:true},emailRedirectTo:location.origin+location.pathname}});
     if(error)throw error;
     if(!data.session){mode='in';return draw('Cuenta creada. Te hemos enviado un email para confirmarla: ábrelo y después entra aquí.','o')}}
-   else{const{error}=await sb.auth.resetPasswordForEmail(email,{redirectTo:location.origin+location.pathname+'#nueva-clave'});if(error)throw error;mode='in';return draw('Te hemos enviado un email para cambiar la contraseña.','o')}
+   else{const{error}=await sb.auth.resetPasswordForEmail(email,{redirectTo:location.origin+location.pathname});if(error)throw error;mode='in';return draw('Te hemos enviado un email para cambiar la contraseña.','o')}
   }catch(e){draw(ERR(e.message))}
  };
  };draw();
@@ -80,7 +81,7 @@ function newPassScreen(root,done){
 async function start(root,onReady,opts={}){
  let started=false;
  const go=async session=>{
-  if(location.hash==='#nueva-clave'&&session){return newPassScreen(root,()=>go(session))}
+  if(RECOVERY&&session){return newPassScreen(root,()=>{RECOVERY=false;go(session)})}
   if(!session){started=false;return authScreen(root,opts)}
   if(started)return;started=true;
   let{data:perfil,error}=await sb.from('perfiles').select('*').eq('id',session.user.id).maybeSingle();
@@ -88,7 +89,7 @@ async function start(root,onReady,opts={}){
   if(perfil&&!perfil.acepta_privacidad&&session.user.user_metadata?.acepta){await sb.rpc('actualizar_mi_perfil',{p_nombre:perfil.nombre||session.user.user_metadata?.nombre||'',p_acepta:true});perfil.acepta_privacidad=new Date().toISOString()}
   onReady(session.user,perfil||{id:session.user.id,email:session.user.email,nombre:'',rol:'alumno'});
  };
- sb.auth.onAuthStateChange((ev,session)=>{if(ev==='SIGNED_OUT'){started=false;authScreen(root,opts)}else if(ev==='PASSWORD_RECOVERY'){location.hash='nueva-clave';newPassScreen(root,()=>{started=false;go(session)})}else if(ev==='SIGNED_IN')go(session)});
+ sb.auth.onAuthStateChange((ev,session)=>{if(ev==='SIGNED_OUT'){started=false;authScreen(root,opts)}else if(ev==='PASSWORD_RECOVERY'){RECOVERY=true;started=false;go(session)}else if(ev==='SIGNED_IN')go(session)});
  const{data}=await sb.auth.getSession();go(data.session);
 }
 window.F2={sb,esc,norm,LV,LOGO,WORD,ERR,start,logout:()=>sb.auth.signOut()};
